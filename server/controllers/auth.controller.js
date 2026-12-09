@@ -18,8 +18,16 @@ export const register = async (req, res, next) => {
       experienceLevel,
     } = req.body;
 
-    // Check if user already exists
-    const userExists = await User.findOne({ email });
+    const normalizedEmail = email.trim().toLowerCase();
+
+    // Check if user already exists (also check dotless Gmail equivalent)
+    const [localPart, domainPart] = normalizedEmail.split('@');
+    const emailCandidates = [normalizedEmail];
+    if (domainPart === 'gmail.com' || domainPart === 'googlemail.com') {
+      emailCandidates.push(`${localPart.replace(/\./g, '')}@${domainPart}`);
+    }
+
+    const userExists = await User.findOne({ email: { $in: emailCandidates } });
     if (userExists) {
       return res.status(400).json({
         success: false,
@@ -30,7 +38,7 @@ export const register = async (req, res, next) => {
     // Create user
     const user = await User.create({
       fullName,
-      email,
+      email: normalizedEmail,
       password,
       educationLevel: educationLevel || 'undergraduate',
       collegeName: collegeName || '',
@@ -91,8 +99,15 @@ export const login = async (req, res, next) => {
       });
     }
 
-    // Find user by email including password field
-    const user = await User.findOne({ email }).select('+password');
+    // Find user by email including password field (with dotless Gmail fallback for legacy accounts)
+    const normalizedEmail = email.trim().toLowerCase();
+    const [localPart, domainPart] = normalizedEmail.split('@');
+    const emailCandidates = [normalizedEmail];
+    if (domainPart === 'gmail.com' || domainPart === 'googlemail.com') {
+      emailCandidates.push(`${localPart.replace(/\./g, '')}@${domainPart}`);
+    }
+
+    const user = await User.findOne({ email: { $in: emailCandidates } }).select('+password');
     if (!user) {
       return res.status(401).json({
         success: false,
@@ -159,7 +174,7 @@ export const getMe = async (req, res, next) => {
 // @access  Public
 export const forgotPassword = async (req, res, next) => {
   try {
-    const { email } = req.body;
+    const email = req.body.email?.trim().toLowerCase();
     const user = await User.findOne({ email });
 
     if (!user) {

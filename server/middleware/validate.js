@@ -30,7 +30,13 @@ export const registerValidationRules = [
     .withMessage('Email address is required')
     .isEmail()
     .withMessage('Please provide a valid email address')
-    .normalizeEmail(),
+    .normalizeEmail({
+      gmail_remove_dots: false,
+      gmail_remove_subaddress: false,
+      outlookdotcom_remove_subaddress: false,
+      yahoo_remove_subaddress: false,
+      icloud_remove_subaddress: false,
+    }),
   body('password')
     .notEmpty()
     .withMessage('Password is required')
@@ -57,7 +63,14 @@ export const loginValidationRules = [
     .notEmpty()
     .withMessage('Email address is required')
     .isEmail()
-    .withMessage('Please provide a valid email address'),
+    .withMessage('Please provide a valid email address')
+    .normalizeEmail({
+      gmail_remove_dots: false,
+      gmail_remove_subaddress: false,
+      outlookdotcom_remove_subaddress: false,
+      yahoo_remove_subaddress: false,
+      icloud_remove_subaddress: false,
+    }),
   body('password').notEmpty().withMessage('Password is required'),
 ];
 

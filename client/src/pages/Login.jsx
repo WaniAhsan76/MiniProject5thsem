@@ -17,10 +17,19 @@ export const Login = () => {
     setLoading(true);
 
     try {
-      await login(email, password);
+      await login(email.trim(), password);
       navigate('/dashboard');
     } catch (err) {
-      setError(err.response?.data?.message || 'Invalid email or password. Please try again.');
+      if (!err.response) {
+        setError('Unable to reach server. Make sure the backend server is running.');
+      } else {
+        const apiErrors = err.response?.data?.errors;
+        if (Array.isArray(apiErrors) && apiErrors.length > 0) {
+          setError(apiErrors.map((item) => (typeof item === 'string' ? item : item.message)).filter(Boolean).join(', '));
+        } else {
+          setError(err.response?.data?.message || 'Invalid email or password. Please try again.');
+        }
+      }
     } finally {
       setLoading(false);
     }

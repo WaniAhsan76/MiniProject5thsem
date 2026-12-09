@@ -28,14 +28,22 @@ export const Register = () => {
     setLoading(true);
 
     try {
-      await register(formData);
+      await register({
+        ...formData,
+        fullName: formData.fullName.trim(),
+        email: formData.email.trim(),
+      });
       navigate('/dashboard');
     } catch (err) {
-      const apiErrors = err.response?.data?.errors;
-      if (Array.isArray(apiErrors) && apiErrors.length > 0) {
-        setError(apiErrors.map((item) => item.message).join(', '));
+      if (!err.response) {
+        setError('Unable to reach server. Make sure the backend server is running.');
       } else {
-        setError(err.response?.data?.message || 'Registration failed. Please try again.');
+        const apiErrors = err.response?.data?.errors;
+        if (Array.isArray(apiErrors) && apiErrors.length > 0) {
+          setError(apiErrors.map((item) => (typeof item === 'string' ? item : item.message)).filter(Boolean).join(', '));
+        } else {
+          setError(err.response?.data?.message || 'Registration failed. Please try again.');
+        }
       }
     } finally {
       setLoading(false);
