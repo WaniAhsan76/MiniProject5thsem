@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import { progressAPI, problemAPI } from '../services/api';
+import { progressAPI } from '../services/api';
 import {
   StatsCard,
   DifficultyChart,
@@ -14,21 +14,20 @@ import {
   Target,
   Award,
   CheckCircle2,
-  Code2,
   ArrowRight,
-  TrendingUp,
-  Clock,
   Sparkles,
   Zap,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import toast from 'react-hot-toast';
 
 export const Dashboard = () => {
   const { user } = useAuth();
   const [analytics, setAnalytics] = useState(null);
   const [recommended, setRecommended] = useState([]);
-  const [recentSubmissions, setRecentSubmissions] = useState([]);
-  const [dailyGoal, setDailyGoal] = useState(user?.dailyGoal?.target || 3);
+  const [weeklyData, setWeeklyData] = useState([]);
+  const [calendarData, setCalendarData] = useState([]);
+  const [dailyGoal, setDailyGoal] = useState(user?.dailyGoal || 3);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -38,15 +37,24 @@ export const Dashboard = () => {
   const fetchDashboardData = async () => {
     try {
       setLoading(true);
-      const [analyticsRes, recRes, subRes] = await Promise.all([
+      const [analyticsRes, recRes, weeklyRes, actRes] = await Promise.all([
         progressAPI.getDashboard().catch(() => ({ data: {} })),
-        progressAPI.getRecommended().catch(() => ({ data: { problems: [] } })),
-        progressAPI.getWeeklyActivity().catch(() => ({ data: { submissions: [] } })),
+        progressAPI.getRecommended().catch(() => ({ data: { recommendations: [] } })),
+        progressAPI.getWeeklyActivity().catch(() => ({ data: { weekly: [] } })),
+        progressAPI.getActivity().catch(() => ({ data: { calendar: {} } })),
       ]);
 
-      setAnalytics(analyticsRes.data || {});
-      setRecommended(recRes.data.problems || []);
-      setRecentSubmissions(subRes.data.submissions || []);
+      const statsData = analyticsRes.data?.data || analyticsRes.data || {};
+      setAnalytics(statsData);
+      if (statsData.dailyGoal) setDailyGoal(statsData.dailyGoal);
+      setRecommended(recRes.data?.recommendations || recRes.data?.problems || []);
+      setWeeklyData(weeklyRes.data?.weekly || []);
+
+      const rawCal = actRes.data?.calendar || {};
+      const formattedCal = Array.isArray(rawCal)
+        ? rawCal
+        : Object.entries(rawCal).map(([date, count]) => ({ date, count }));
+      setCalendarData(formattedCal);
     } catch (err) {
       console.error('Failed to load dashboard:', err);
     } finally {
@@ -57,9 +65,11 @@ export const Dashboard = () => {
   const handleUpdateDailyGoal = async (target) => {
     setDailyGoal(target);
     try {
-      await progressAPI.setDailyGoal({ target });
+      await progressAPI.setDailyGoal(target);
+      toast.success(`Daily target updated to ${target} problems/day`);
     } catch (err) {
       console.error('Error updating goal:', err);
+      toast.error('Failed to update daily goal');
     }
   };
 
@@ -71,28 +81,31 @@ export const Dashboard = () => {
     );
   }
 
-  const solvedTotal = analytics?.stats?.totalSolved || 0;
-  const easySolved = analytics?.stats?.easySolved || 0;
-  const mediumSolved = analytics?.stats?.mediumSolved || 0;
-  const hardSolved = analytics?.stats?.hardSolved || 0;
-  const currentStreak = user?.streak?.current || 0;
-  const longestStreak = user?.streak?.longest || 0;
+  const solvedTotal = analytics?.solvedCount ?? user?.problemsSolved?.length ?? 0;
+  const easySolved = analytics?.solvedByDifficulty?.easy || 0;
+  const mediumSolved = analytics?.solvedByDifficulty?.medium || 0;
+  const hardSolved = analytics?.solvedByDifficulty?.hard || 0;
+  const currentStreak = analytics?.currentStreak ?? user?.currentStreak ?? 0;
+  const longestStreak = analytics?.longestStreak ?? user?.longestStreak ?? 0;
+  const points = analytics?.points ?? user?.points ?? solvedTotal * 15;
+  const todayStr = new Date().toISOString().split('T')[0];
+  const todaySolved =
+    calendarData.find((c) => c.date === todayStr)?.count || 0;
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
-      
       {/* Welcome Banner */}
       <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-brand-900/60 via-indigo-950/60 to-slate-900 border border-brand-500/20 p-6 sm:p-8">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 relative z-10">
           <div>
             <div className="flex items-center gap-2 mb-2">
               <span className="text-xs px-2.5 py-0.5 rounded-full bg-brand-500/20 text-brand-300 font-semibold border border-brand-500/30">
-                Level 2 Pattern Learner
+                Pattern Learner
               </span>
               <span className="text-xs text-slate-400">Streak: {currentStreak} days</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-              Welcome back, {user?.name || 'Engineer'}! 👋
+              Welcome back, {user?.fullName || user?.name || 'Engineer'}!
             </h1>
             <p className="text-sm text-slate-300 mt-1 max-w-xl">
               {getStreakMessage(currentStreak)}
@@ -114,7 +127,7 @@ export const Dashboard = () => {
         <StatsCard
           title="Problems Solved"
           value={solvedTotal}
-          subtitle={`Across 35 patterns`}
+          subtitle={`Out of ${analytics?.totalProblems || 100} problems`}
           icon={CheckCircle2}
           color="emerald"
         />
@@ -127,14 +140,14 @@ export const Dashboard = () => {
         />
         <StatsCard
           title="Daily Target"
-          value={`${user?.dailyGoal?.todaySolved || 0} / ${dailyGoal}`}
+          value={`${todaySolved} / ${dailyGoal}`}
           subtitle="Target problems today"
           icon={Target}
           color="brand"
         />
         <StatsCard
           title="Mastery Points"
-          value={user?.points || (solvedTotal * 15)}
+          value={points}
           subtitle="Earned in practice"
           icon={Award}
           color="indigo"
@@ -147,17 +160,17 @@ export const Dashboard = () => {
           easy={easySolved}
           medium={mediumSolved}
           hard={hardSolved}
-          total={analytics?.stats?.totalAvailable || 100}
+          total={analytics?.totalProblems || 100}
         />
         <div className="lg:col-span-2">
-          <WeeklyActivityChart activityData={analytics?.weeklyActivity || []} />
+          <WeeklyActivityChart activityData={weeklyData} />
         </div>
       </div>
 
       {/* Contribution Calendar & Goal Customizer */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2">
-          <ContributionCalendar calendarData={analytics?.calendarData || []} />
+          <ContributionCalendar calendarData={calendarData} />
         </div>
 
         {/* Daily Goal Widget */}
@@ -191,7 +204,7 @@ export const Dashboard = () => {
           <div className="mt-6 pt-4 border-t border-slate-800 text-xs text-slate-400 flex items-center justify-between">
             <span>Today's status:</span>
             <span className="font-semibold text-emerald-400">
-              {user?.dailyGoal?.todaySolved >= dailyGoal ? 'Goal Achieved! 🎯' : 'In Progress ⏳'}
+              {todaySolved >= dailyGoal ? 'Goal Achieved!' : 'In Progress'}
             </span>
           </div>
         </div>
@@ -227,7 +240,7 @@ export const Dashboard = () => {
                   <h4 className="text-sm font-bold text-white group-hover:text-brand-400 transition-colors">
                     {prob.title}
                   </h4>
-                  <p className="text-xs text-slate-400 mt-1">{prob.pattern?.name || 'Two Pointers'}</p>
+                  <p className="text-xs text-slate-400 mt-1">{prob.pattern?.name || 'Algorithmic Pattern'}</p>
                 </div>
                 <div className="mt-4 flex items-center justify-between text-xs text-brand-400 font-medium">
                   <span>Solve problem</span>
@@ -240,12 +253,11 @@ export const Dashboard = () => {
               <Link to="/problems" className="text-brand-400 font-medium hover:underline">
                 Explore the problem set
               </Link>{' '}
-              to generate your customized AI recommendations.
+              to generate your customized recommendations.
             </div>
           )}
         </div>
       </div>
-
     </div>
   );
 };

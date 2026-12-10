@@ -53,9 +53,17 @@ export const getPatterns = async (req, res, next) => {
       };
     });
 
+    const flatPatterns = grouped.flatMap((g) =>
+      g.patterns.map((pat) => ({
+        ...pat,
+        problemCount: pat.totalProblems,
+      }))
+    );
+
     res.status(200).json({
       success: true,
       levels: grouped,
+      patterns: flatPatterns,
       totalPatterns: patterns.length,
     });
   } catch (error) {
@@ -73,7 +81,7 @@ export const getPatternBySlug = async (req, res, next) => {
       isPublished: true,
     }).populate({
       path: 'problems',
-      select: 'problemNumber title slug difficulty acceptanceRate topicTags',
+      select: 'problemNumber title slug difficulty acceptanceRate topicTags companyTags',
     });
 
     if (!pattern) {
@@ -110,6 +118,7 @@ export const getPatternBySlug = async (req, res, next) => {
     res.status(200).json({
       success: true,
       pattern: patternObj,
+      problems: patternObj.problems || [],
     });
   } catch (error) {
     next(error);

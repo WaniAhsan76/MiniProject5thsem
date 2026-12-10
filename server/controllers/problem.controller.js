@@ -2,6 +2,8 @@ import Problem from '../models/Problem.js';
 import Pattern from '../models/Pattern.js';
 import User from '../models/User.js';
 import Bookmark from '../models/Bookmark.js';
+import UserProgress from '../models/UserProgress.js';
+import Achievement from '../models/Achievement.js';
 
 // @desc    Get all problems with filtering, pagination, and solved status
 // @route   GET /api/problems
@@ -61,13 +63,14 @@ export const getProblems = async (req, res, next) => {
       const bookmarks = await Bookmark.find({ user: req.user.id });
       userBookmarkedProblemIds = bookmarks.map((b) => b.problem.toString());
 
-      if (status === 'Solved') {
+      const normalizedStatus = (status || '').toLowerCase();
+      if (normalizedStatus === 'solved') {
         query._id = { $in: userSolvedProblemIds };
-      } else if (status === 'Unsolved') {
+      } else if (normalizedStatus === 'unsolved') {
         query._id = { $nin: userSolvedProblemIds };
-      } else if (status === 'Attempted') {
+      } else if (normalizedStatus === 'attempted') {
         query._id = { $in: userAttemptedProblemIds, $nin: userSolvedProblemIds };
-      } else if (status === 'Bookmarked') {
+      } else if (normalizedStatus === 'bookmarked') {
         query._id = { $in: userBookmarkedProblemIds };
       }
     }
@@ -100,7 +103,10 @@ export const getProblems = async (req, res, next) => {
       count: problems.length,
       total,
       page,
+      totalPages: Math.ceil(total / limit) || 1,
       pages: Math.ceil(total / limit) || 1,
+      userSolvedIds: userSolvedProblemIds,
+      userBookmarkIds: userBookmarkedProblemIds,
       problems: formattedProblems,
     });
   } catch (error) {
@@ -179,7 +185,7 @@ export const getProblemsByPattern = async (req, res, next) => {
     }
 
     const problems = await Problem.find({ pattern: patternId, isPublished: true })
-      .select('problemNumber title slug difficulty acceptanceRate topicTags')
+      .select('problemNumber title slug difficulty acceptanceRate topicTags companyTags')
       .sort({ problemNumber: 1 });
 
     let solvedIds = [];
@@ -232,6 +238,138 @@ export const toggleBookmark = async (req, res, next) => {
       success: true,
       isBookmarked: true,
       message: 'Problem added to bookmarks',
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Toggle problem completion (mark/unmark as completed)
+// @route   POST /api/problems/:id/toggle-complete
+// @access  Private
+export const toggleComplete = async (req, res, next) => {
+  try {
+    const idOrSlug = req.params.id;
+    const problem = idOrSlug.match(/^[0-9a-fA-F]{24}$/)
+      ? await Problem.findById(idOrSlug).populate('pattern')
+      : await Problem.findOne({ slug: idOrSlug }).populate('pattern');
+
+    if (!problem) {
+      return res.status(404).json({ success: false, message: 'Problem not found' });
+    }
+
+    const user = await User.findById(req.user.id);
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+
+    const alreadySolved = (user.problemsSolved || []).some(
+      (pid) => pid.toString() === problem._id.toString()
+    );
+
+    const diffKey = (problem.difficulty || 'Easy').toLowerCase();
+    const ptsMap = { easy: 10, medium: 20, hard: 30 };
+    const pointDelta = ptsMap[diffKey] || 10;
+
+    let userProgress = await UserProgress.findOne({ user: user._id });
+    if (!userProgress) {
+      userProgress = await UserProgress.create({
+        user: user._id,
+        solvedByDifficulty: { easy: 0, medium: 0, hard: 0 },
+        weeklyActivity: [0, 0, 0, 0, 0, 0, 0],
+      });
+    }
+
+    let isSolvedNow = false;
+
+    if (alreadySolved) {
+      user.problemsSolved = (user.problemsSolved || []).filter(
+        (pid) => pid.toString() !== problem._id.toString()
+      );
+      user.points = Math.max(0, (user.points || 0) - pointDelta);
+
+      if (userProgress.solvedByDifficulty && userProgress.solvedByDifficulty[diffKey] > 0) {
+        userProgress.solvedByDifficulty[diffKey] -= 1;
+      }
+      if (problem.pattern?.slug) {
+        const cur = userProgress.solvedByPattern?.get(problem.pattern.slug) || 0;
+        userProgress.solvedByPattern.set(problem.pattern.slug, Math.max(0, cur - 1));
+      }
+      isSolvedNow = false;
+    } else {
+      user.problemsSolved = [...(user.problemsSolved || []), problem._id];
+      user.points = (user.points || 0) + pointDelta;
+
+      // Update streak cleanly
+      const today = new Date();
+      const todayStr = today.toISOString().split('T')[0];
+      const lastDate = user.lastActiveDate ? new Date(user.lastActiveDate) : null;
+      const lastStr = lastDate ? lastDate.toISOString().split('T')[0] : null;
+      const yesterdayStr = new Date(today.getTime() - 86400000).toISOString().split('T')[0];
+
+      if (lastStr === yesterdayStr) {
+        user.currentStreak = (user.currentStreak || 0) + 1;
+      } else if (lastStr !== todayStr || !user.currentStreak) {
+        user.currentStreak = Math.max(1, user.currentStreak || 1);
+      }
+      if (user.currentStreak > (user.longestStreak || 0)) {
+        user.longestStreak = user.currentStreak;
+      }
+      user.lastActiveDate = today;
+
+      if (!userProgress.solvedByDifficulty) {
+        userProgress.solvedByDifficulty = { easy: 0, medium: 0, hard: 0 };
+      }
+      userProgress.solvedByDifficulty[diffKey] = (userProgress.solvedByDifficulty[diffKey] || 0) + 1;
+
+      if (problem.pattern?.slug) {
+        const cur = userProgress.solvedByPattern?.get(problem.pattern.slug) || 0;
+        userProgress.solvedByPattern.set(problem.pattern.slug, cur + 1);
+      }
+
+      const dayOfWeek = today.getDay();
+      if (!Array.isArray(userProgress.weeklyActivity) || userProgress.weeklyActivity.length !== 7) {
+        userProgress.weeklyActivity = [0, 0, 0, 0, 0, 0, 0];
+      }
+      userProgress.weeklyActivity[dayOfWeek] = (userProgress.weeklyActivity[dayOfWeek] || 0) + 1;
+      const curCal = userProgress.contributionCalendar?.get(todayStr) || 0;
+      userProgress.contributionCalendar.set(todayStr, curCal + 1);
+      isSolvedNow = true;
+    }
+
+    await user.save({ validateBeforeSave: false });
+    await userProgress.save();
+
+    // Award achievements if newly solved
+    if (isSolvedNow) {
+      const allAchievements = await Achievement.find();
+      const existingIds = (user.achievements || []).map((aid) => aid.toString());
+      const newAwarded = [];
+      for (const ach of allAchievements) {
+        if (existingIds.includes(ach._id.toString())) continue;
+        let qualifies = false;
+        if (ach.category === 'problems') {
+          qualifies = (user.problemsSolved?.length || 0) >= ach.requirement;
+        } else if (ach.category === 'streak') {
+          qualifies = (user.currentStreak || 0) >= ach.requirement || (user.longestStreak || 0) >= ach.requirement;
+        }
+        if (qualifies) newAwarded.push(ach._id);
+      }
+      if (newAwarded.length > 0) {
+        await User.findByIdAndUpdate(user._id, {
+          $push: { achievements: { $each: newAwarded } },
+          $inc: { points: newAwarded.length * 50 },
+        });
+      }
+    }
+
+    res.status(200).json({
+      success: true,
+      isSolved: isSolvedNow,
+      points: user.points,
+      currentStreak: user.currentStreak,
+      longestStreak: user.longestStreak,
+      message: isSolvedNow ? 'Problem marked as completed!' : 'Problem unmarked from completed',
     });
   } catch (error) {
     next(error);

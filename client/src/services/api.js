@@ -53,6 +53,7 @@ export const problemsAPI = {
   getBySlug: (slug) => api.get(`/problems/${slug}`),
   getByPattern: (patternId) => api.get(`/problems/pattern/${patternId}`),
   toggleBookmark: (id, list) => api.post(`/problems/${id}/bookmark`, { list }),
+  toggleComplete: (id) => api.post(`/problems/${id}/toggle-complete`),
   getRecommended: () => api.get('/problems/random/recommend'),
   globalSearch: (q) => api.get('/problems/search/global', { params: { q } }),
   create: (data) => api.post('/problems', data),

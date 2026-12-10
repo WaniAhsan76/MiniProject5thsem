@@ -12,10 +12,10 @@ export const generalLimiter = rateLimit({
   },
 });
 
-// Auth endpoints limiter: 25 attempts per 15 minutes
+// Auth endpoints limiter: 60 attempts per 15 minutes
 export const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 25,
+  max: 60,
   standardHeaders: true,
   legacyHeaders: false,
   message: {

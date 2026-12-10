@@ -7,6 +7,7 @@ import { SubmissionResult } from '../components/editor/SubmissionResult';
 import { AITutorDrawer } from '../components/editor/AITutorDrawer';
 import { LoadingSpinner } from '../components/common/UIComponents';
 import { getDifficultyBadgeClass } from '../utils/helpers';
+import toast from 'react-hot-toast';
 import {
   Play,
   Send,
@@ -41,8 +42,10 @@ export const ProblemDetail = () => {
   const [submissionResult, setSubmissionResult] = useState(null);
   const [userSubmissions, setUserSubmissions] = useState([]);
 
-  // Bookmark & Note
+  // Bookmark, Completion & Note
   const [isBookmarked, setIsBookmarked] = useState(false);
+  const [isSolved, setIsSolved] = useState(false);
+  const [togglingComplete, setTogglingComplete] = useState(false);
   const [noteContent, setNoteContent] = useState('');
   const [noteSaved, setNoteSaved] = useState(false);
 
@@ -62,7 +65,8 @@ export const ProblemDetail = () => {
       const res = await problemAPI.getById(id);
       const prob = res.data.problem;
       setProblem(prob);
-      setIsBookmarked(res.data.isBookmarked || false);
+      setIsBookmarked(prob.isBookmarked || res.data.isBookmarked || false);
+      setIsSolved(prob.isSolved || res.data.isSolved || false);
 
       if (prob.starterCode) {
         setCode(prob.starterCode[language] || '# Write your solution here');
@@ -146,15 +150,24 @@ export const ProblemDetail = () => {
 
   const toggleBookmark = async () => {
     try {
-      if (isBookmarked) {
-        await bookmarkAPI.remove(problem._id);
-        setIsBookmarked(false);
-      } else {
-        await bookmarkAPI.add({ problemId: problem._id });
-        setIsBookmarked(true);
-      }
+      const res = await problemAPI.toggleBookmark(problem._id);
+      setIsBookmarked(res.data.isBookmarked);
+      toast.success(res.data.isBookmarked ? 'Saved to bookmarks' : 'Removed from bookmarks');
     } catch (err) {
-      console.error('Bookmark toggle failed:', err);
+      toast.error(err.response?.data?.message || 'Please sign in to bookmark problems');
+    }
+  };
+
+  const handleToggleComplete = async () => {
+    try {
+      setTogglingComplete(true);
+      const res = await problemAPI.toggleComplete(problem._id);
+      setIsSolved(res.data.isSolved);
+      toast.success(res.data.isSolved ? 'Marked as completed!' : 'Unmarked from completed');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Please sign in to mark problems completed');
+    } finally {
+      setTogglingComplete(false);
     }
   };
 
@@ -210,7 +223,20 @@ export const ProblemDetail = () => {
           )}
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2">
+          <button
+            onClick={handleToggleComplete}
+            disabled={togglingComplete}
+            className={`flex items-center gap-1.5 px-3 py-1 rounded-lg border text-xs font-semibold transition-colors disabled:opacity-50 ${
+              isSolved
+                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-400'
+                : 'border-slate-800 text-slate-300 hover:border-emerald-500/40 hover:text-emerald-400'
+            }`}
+          >
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            {isSolved ? 'Completed ✓' : 'Mark Completed'}
+          </button>
+
           <button
             onClick={toggleBookmark}
             className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs transition-colors ${

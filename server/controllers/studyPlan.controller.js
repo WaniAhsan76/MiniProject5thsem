@@ -1,5 +1,6 @@
 import StudyPlan from '../models/StudyPlan.js';
 import UserProgress from '../models/UserProgress.js';
+import User from '../models/User.js';
 
 // @desc    Get all study plans
 // @route   GET /api/study-plans
@@ -11,18 +12,25 @@ export const getStudyPlans = async (req, res, next) => {
       .sort({ duration: 1 });
 
     let enrolledPlanId = null;
-    let completedDaysMap = {};
+    let progressDoc = null;
 
     if (req.user) {
-      const progress = await UserProgress.findOne({ user: req.user.id });
-      enrolledPlanId = progress?.currentStudyPlan?.toString() || null;
-      completedDaysMap = progress?.studyPlanProgress || {};
+      progressDoc = await UserProgress.findOne({ user: req.user.id });
+      enrolledPlanId = progressDoc?.currentStudyPlan?.toString() || null;
     }
 
     const formatted = plans.map((plan) => {
       const p = plan.toObject();
-      p.isEnrolled = enrolledPlanId === plan._id.toString();
-      p.completedDays = completedDaysMap[plan._id.toString()] || [];
+      const pid = plan._id.toString();
+      const enrolledViaList = (plan.enrolledUsers || []).some(
+        (uid) => uid.toString() === req.user?.id
+      );
+      p.isEnrolled = enrolledPlanId === pid || enrolledViaList;
+      p.durationDays = p.duration;
+      p.completedDays =
+        progressDoc?.studyPlanProgress?.get?.(pid) ||
+        progressDoc?.studyPlanProgress?.[pid] ||
+        [];
       p.progressPercentage =
         p.days && p.days.length > 0
           ? Math.round((p.completedDays.length / p.days.length) * 100)
@@ -45,12 +53,15 @@ export const getStudyPlans = async (req, res, next) => {
 // @access  Public (optional auth)
 export const getStudyPlanBySlug = async (req, res, next) => {
   try {
-    const plan = await StudyPlan.findOne({
-      slug: req.params.slug,
-      isPublished: true,
-    }).populate({
+    const idOrSlug = req.params.slug;
+    const planQuery = idOrSlug.match(/^[0-9a-fA-F]{24}$/)
+      ? { _id: idOrSlug, isPublished: true }
+      : { slug: idOrSlug, isPublished: true };
+
+    const plan = await StudyPlan.findOne(planQuery).populate({
       path: 'days.problems',
-      select: 'problemNumber title slug difficulty acceptanceRate topicTags',
+      select: 'problemNumber title slug difficulty acceptanceRate topicTags companyTags pattern',
+      populate: { path: 'pattern', select: 'name slug' },
     });
 
     if (!plan) {
@@ -61,19 +72,38 @@ export const getStudyPlanBySlug = async (req, res, next) => {
     }
 
     const p = plan.toObject();
+    p.durationDays = p.duration;
     let completedDays = [];
+    let userSolvedIds = [];
 
     if (req.user) {
-      const progress = await UserProgress.findOne({ user: req.user.id });
-      p.isEnrolled = progress?.currentStudyPlan?.toString() === plan._id.toString();
-      completedDays = progress?.studyPlanProgress?.get?.(plan._id.toString()) || [];
+      const [progress, user] = await Promise.all([
+        UserProgress.findOne({ user: req.user.id }),
+        User.findById(req.user.id).select('problemsSolved'),
+      ]);
+      const pid = plan._id.toString();
+      const enrolledViaList = (plan.enrolledUsers || []).some(
+        (uid) => uid.toString() === req.user.id
+      );
+      p.isEnrolled = progress?.currentStudyPlan?.toString() === pid || enrolledViaList;
+      completedDays =
+        progress?.studyPlanProgress?.get?.(pid) ||
+        progress?.studyPlanProgress?.[pid] ||
+        [];
+      userSolvedIds = (user?.problemsSolved || []).map((id) => id.toString());
     }
 
     p.completedDays = completedDays;
-    p.days = p.days.map((d) => ({
+    p.days = (p.days || []).map((d) => ({
       ...d,
       isCompleted: completedDays.includes(d.day),
+      problems: (d.problems || []).map((prob) => ({
+        ...prob,
+        isSolved: userSolvedIds.includes(prob._id.toString()),
+      })),
     }));
+    p.progressPercentage =
+      p.days.length > 0 ? Math.round((completedDays.length / p.days.length) * 100) : 0;
 
     res.status(200).json({
       success: true,
@@ -117,9 +147,12 @@ export const updatePlanProgress = async (req, res, next) => {
     const planId = req.params.id;
     const { day } = req.body;
 
-    const progress = await UserProgress.findOne({ user: req.user.id });
+    let progress = await UserProgress.findOne({ user: req.user.id });
     if (!progress) {
-      return res.status(404).json({ success: false, message: 'Progress not found' });
+      progress = await UserProgress.create({
+        user: req.user.id,
+        currentStudyPlan: planId,
+      });
     }
 
     const currentCompleted = progress.studyPlanProgress?.get(planId) || [];
@@ -134,9 +167,14 @@ export const updatePlanProgress = async (req, res, next) => {
     progress.studyPlanProgress.set(planId, updated);
     await progress.save();
 
+    const plan = await StudyPlan.findById(planId).select('days');
+    const totalDays = plan?.days?.length || 1;
+    const progressPercentage = Math.round((updated.length / totalDays) * 100);
+
     res.status(200).json({
       success: true,
       completedDays: updated,
+      progressPercentage,
     });
   } catch (error) {
     next(error);

@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
-import { Code2, Mail, Lock, AlertCircle, ArrowRight } from 'lucide-react';
+import { Code2, Mail, Lock, AlertCircle, ArrowRight, Eye, EyeOff, ShieldCheck } from 'lucide-react';
+import toast from 'react-hot-toast';
 
 export const Login = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const { login } = useAuth();
@@ -18,14 +20,20 @@ export const Login = () => {
 
     try {
       await login(email.trim(), password);
+      toast.success('Welcome back!');
       navigate('/dashboard');
     } catch (err) {
       if (!err.response) {
-        setError('Unable to reach server. Make sure the backend server is running.');
+        setError('Unable to reach server. Make sure the backend server is running on port 5000.');
       } else {
         const apiErrors = err.response?.data?.errors;
         if (Array.isArray(apiErrors) && apiErrors.length > 0) {
-          setError(apiErrors.map((item) => (typeof item === 'string' ? item : item.message)).filter(Boolean).join(', '));
+          setError(
+            apiErrors
+              .map((item) => (typeof item === 'string' ? item : item.message))
+              .filter(Boolean)
+              .join(', ')
+          );
         } else {
           setError(err.response?.data?.message || 'Invalid email or password. Please try again.');
         }
@@ -35,9 +43,20 @@ export const Login = () => {
     }
   };
 
-  const handleDemoAdmin = () => {
+  const handleDemoAdminLogin = async () => {
     setEmail('admin@dsahub.com');
     setPassword('admin123');
+    setError('');
+    setLoading(true);
+    try {
+      await login('admin@dsahub.com', 'admin123');
+      toast.success('Signed in as Demo Admin!');
+      navigate('/dashboard');
+    } catch (err) {
+      setError(err.response?.data?.message || 'Demo login failed. Make sure the backend is running.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -88,13 +107,21 @@ export const Login = () => {
             <div className="relative">
               <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5" />
               <input
-                type="password"
+                type={showPassword ? 'text' : 'password'}
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white focus:outline-none focus:border-brand-500"
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-10 py-2.5 text-sm text-white focus:outline-none focus:border-brand-500"
               />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                className="absolute right-3 top-3 text-slate-500 hover:text-slate-300 transition-colors"
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
             </div>
           </div>
 
@@ -108,16 +135,18 @@ export const Login = () => {
           </button>
         </form>
 
-        <div className="mt-6 pt-6 border-t border-slate-800/80 text-center">
+        <div className="mt-6 pt-6 border-t border-slate-800/80 text-center space-y-3">
           <button
             type="button"
-            onClick={handleDemoAdmin}
-            className="text-xs text-brand-400 hover:text-brand-300 underline"
+            disabled={loading}
+            onClick={handleDemoAdminLogin}
+            className="w-full py-2.5 px-4 rounded-xl bg-slate-800/80 hover:bg-slate-800 border border-slate-700 text-xs font-semibold text-brand-300 transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
           >
-            Fill Demo Admin Credentials (admin@dsahub.com)
+            <ShieldCheck className="w-4 h-4 text-brand-400" />
+            One-Click Demo Login (admin@dsahub.com / admin123)
           </button>
 
-          <p className="text-sm text-slate-400 mt-4">
+          <p className="text-sm text-slate-400 pt-1">
             Don't have an account?{' '}
             <Link to="/register" className="text-brand-400 font-semibold hover:underline">
               Create account

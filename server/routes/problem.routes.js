@@ -4,6 +4,7 @@ import {
   getProblemBySlug,
   getProblemsByPattern,
   toggleBookmark,
+  toggleComplete,
   getRecommendedProblems,
   globalSearch,
   createProblem,
@@ -21,6 +22,7 @@ router.get('/random/recommend', protect, getRecommendedProblems);
 router.get('/pattern/:patternId', optionalAuth, getProblemsByPattern);
 router.get('/:slug', optionalAuth, getProblemBySlug);
 router.post('/:id/bookmark', protect, toggleBookmark);
+router.post('/:id/toggle-complete', protect, toggleComplete);
 
 // Admin routes
 router.post('/', protect, authorize('admin'), problemValidationRules, validate, createProblem);

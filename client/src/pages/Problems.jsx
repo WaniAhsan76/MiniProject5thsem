@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { problemAPI, patternAPI } from '../services/api';
 import { ProblemTable } from '../components/problems/ProblemTable';
 import { LoadingSpinner, Pagination, EmptyState } from '../components/common/UIComponents';
-import { Search, Filter, RotateCcw, CheckCircle2, Bookmark, Code2 } from 'lucide-react';
+import { Search, RotateCcw, Code2, CheckCircle2 } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 
 export const Problems = () => {
@@ -25,18 +25,44 @@ export const Problems = () => {
   const [userSolvedIds, setUserSolvedIds] = useState(new Set());
   const [userBookmarkIds, setUserBookmarkIds] = useState(new Set());
 
+  const companies = [
+    'Google',
+    'Amazon',
+    'Microsoft',
+    'Meta',
+    'Adobe',
+    'Flipkart',
+    'Apple',
+    'TCS',
+    'Infosys',
+    'Wipro',
+    'Accenture',
+    'Zoho',
+    'Bloomberg',
+  ];
+
   useEffect(() => {
     fetchPatterns();
   }, []);
 
   useEffect(() => {
+    const nextParams = {};
+    if (search) nextParams.search = search;
+    if (difficulty) nextParams.difficulty = difficulty;
+    if (patternId) nextParams.pattern = patternId;
+    if (company) nextParams.company = company;
+    if (status) nextParams.status = status;
+    setSearchParams(nextParams, { replace: true });
     fetchProblems();
   }, [page, difficulty, patternId, company, status]);
 
   const fetchPatterns = async () => {
     try {
       const res = await patternAPI.getAll();
-      setPatterns(res.data.patterns || []);
+      const flat =
+        res.data.patterns ||
+        (res.data.levels || []).flatMap((lvl) => lvl.patterns || []);
+      setPatterns(flat);
     } catch (err) {
       console.error('Failed to load patterns:', err);
     }
@@ -57,20 +83,34 @@ export const Problems = () => {
 
       const res = await problemAPI.getAll(params);
       setProblems(res.data.problems || []);
-      setTotalPages(res.data.totalPages || 1);
-      setTotalProblems(res.data.total || 0);
+      setTotalPages(res.data.totalPages || res.data.pages || 1);
+      setTotalProblems(res.data.total ?? 0);
 
-      if (res.data.userSolvedIds) {
-        setUserSolvedIds(new Set(res.data.userSolvedIds));
-      }
-      if (res.data.userBookmarkIds) {
-        setUserBookmarkIds(new Set(res.data.userBookmarkIds));
-      }
+      const solvedSet = new Set(res.data.userSolvedIds || []);
+      const bookmarkSet = new Set(res.data.userBookmarkIds || []);
+      (res.data.problems || []).forEach((p) => {
+        if (p.isSolved) solvedSet.add(p._id);
+        if (p.isBookmarked) bookmarkSet.add(p._id);
+      });
+      setUserSolvedIds(solvedSet);
+      setUserBookmarkIds(bookmarkSet);
     } catch (err) {
       console.error('Failed to fetch problems:', err);
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleToggleComplete = (problemId, isSolvedNow) => {
+    setProblems((prev) =>
+      prev.map((p) => (p._id === problemId ? { ...p, isSolved: isSolvedNow } : p))
+    );
+    setUserSolvedIds((prev) => {
+      const next = new Set(prev);
+      if (isSolvedNow) next.add(problemId);
+      else next.delete(problemId);
+      return next;
+    });
   };
 
   const handleSearchSubmit = (e) => {
@@ -90,24 +130,28 @@ export const Problems = () => {
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-      
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-extrabold text-white tracking-tight">Practice Problems</h1>
           <p className="text-sm text-slate-400 mt-1">
-            Master 100+ curated algorithmic challenges organized by pattern and difficulty.
+            Master 100+ curated algorithmic challenges organized by pattern, company, and difficulty.
           </p>
         </div>
-        <div className="flex items-center gap-2 text-xs font-semibold px-3 py-1.5 rounded-full bg-slate-900 border border-slate-800 text-slate-300">
-          <span>Total Problems:</span>
-          <span className="text-brand-400">{totalProblems || 100}</span>
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            <span>{userSolvedIds.size} Solved</span>
+          </div>
+          <div className="flex items-center gap-2 text-xs font-semibold px-3 py-1.5 rounded-full bg-slate-900 border border-slate-800 text-slate-300">
+            <span>Matching:</span>
+            <span className="text-brand-400">{totalProblems}</span>
+          </div>
         </div>
       </div>
 
       {/* Filter Controls Bar */}
       <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 shadow-xl space-y-4">
-        
         {/* Search Bar */}
         <form onSubmit={handleSearchSubmit} className="flex gap-2">
           <div className="relative flex-1">
@@ -128,9 +172,34 @@ export const Problems = () => {
           </button>
         </form>
 
+        {/* Quick Difficulty Pills */}
+        <div className="flex flex-wrap items-center gap-2">
+          {[
+            { label: 'All Levels', value: '', active: 'bg-brand-600 text-white' },
+            { label: 'Easy', value: 'Easy', active: 'bg-emerald-600 text-white' },
+            { label: 'Medium', value: 'Medium', active: 'bg-amber-600 text-white' },
+            { label: 'Hard', value: 'Hard', active: 'bg-rose-600 text-white' },
+          ].map((pill) => (
+            <button
+              key={pill.label}
+              type="button"
+              onClick={() => {
+                setDifficulty(pill.value);
+                setPage(1);
+              }}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                difficulty === pill.value
+                  ? pill.active
+                  : 'bg-slate-950 border border-slate-800 text-slate-400 hover:text-white'
+              }`}
+            >
+              {pill.label}
+            </button>
+          ))}
+        </div>
+
         {/* Dropdown Filters */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
-          {/* Difficulty Filter */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
           <select
             value={difficulty}
             onChange={(e) => {
@@ -145,7 +214,6 @@ export const Problems = () => {
             <option value="Hard">Hard</option>
           </select>
 
-          {/* Pattern Filter */}
           <select
             value={patternId}
             onChange={(e) => {
@@ -154,7 +222,7 @@ export const Problems = () => {
             }}
             className="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs font-medium text-slate-300 focus:outline-none focus:border-brand-500 truncate"
           >
-            <option value="">All DSA Patterns</option>
+            <option value="">All DSA Patterns ({patterns.length})</option>
             {patterns.map((p) => (
               <option key={p._id} value={p._id}>
                 {p.name}
@@ -162,7 +230,6 @@ export const Problems = () => {
             ))}
           </select>
 
-          {/* Company Filter */}
           <select
             value={company}
             onChange={(e) => {
@@ -172,17 +239,13 @@ export const Problems = () => {
             className="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs font-medium text-slate-300 focus:outline-none focus:border-brand-500"
           >
             <option value="">All Companies</option>
-            <option value="Google">Google</option>
-            <option value="Amazon">Amazon</option>
-            <option value="Microsoft">Microsoft</option>
-            <option value="Adobe">Adobe</option>
-            <option value="Flipkart">Flipkart</option>
-            <option value="TCS">TCS</option>
-            <option value="Infosys">Infosys</option>
-            <option value="Wipro">Wipro</option>
+            {companies.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
           </select>
 
-          {/* Status Filter */}
           <select
             value={status}
             onChange={(e) => {
@@ -192,13 +255,12 @@ export const Problems = () => {
             className="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs font-medium text-slate-300 focus:outline-none focus:border-brand-500"
           >
             <option value="">All Statuses</option>
-            <option value="solved">Solved</option>
+            <option value="solved">Solved / Completed</option>
             <option value="unsolved">Unsolved</option>
             <option value="bookmarked">Bookmarked</option>
           </select>
         </div>
 
-        {/* Reset Filter Action */}
         {(difficulty || patternId || company || status || search) && (
           <div className="flex justify-end pt-1">
             <button
@@ -223,21 +285,25 @@ export const Problems = () => {
             problems={problems}
             userSolvedIds={userSolvedIds}
             userBookmarkIds={userBookmarkIds}
+            onToggleComplete={handleToggleComplete}
           />
-          <Pagination
-            currentPage={page}
-            totalPages={totalPages}
-            onPageChange={(newPage) => setPage(newPage)}
-          />
+          <Pagination page={page} totalPages={totalPages} onPageChange={(p) => setPage(p)} />
         </>
       ) : (
         <EmptyState
-          title="No problems found"
-          description="Try broadening your search term or resetting your difficulty/pattern filters."
           icon={Code2}
+          title="No matching problems found"
+          description="Try adjusting your search query, difficulty level, or pattern filter."
+          action={
+            <button
+              onClick={handleResetFilters}
+              className="px-4 py-2 rounded-lg bg-brand-600 text-white text-xs font-semibold"
+            >
+              Clear All Filters
+            </button>
+          }
         />
       )}
-
     </div>
   );
 };
