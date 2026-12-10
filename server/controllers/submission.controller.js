@@ -56,15 +56,16 @@ export const runCode = async (req, res, next) => {
     let input = customInput || '';
     let expectedOutput = '';
 
-    if (problemId && !customInput) {
-      const problem = await Problem.findById(problemId);
-      if (problem && problem.testCases && problem.testCases.length > 0) {
+    let problem = null;
+    if (problemId) {
+      problem = await Problem.findById(problemId);
+      if (!customInput && problem && problem.testCases && problem.testCases.length > 0) {
         input = problem.testCases[0].input;
         expectedOutput = problem.testCases[0].expectedOutput;
       }
     }
 
-    const result = await executeSingleTestCase(code, language, input, expectedOutput);
+    const result = await executeSingleTestCase(code, language, input, expectedOutput, { problem });
 
     res.status(200).json({
       success: true,
@@ -103,7 +104,7 @@ export const submitCode = async (req, res, next) => {
       : [{ input: '', expectedOutput: '', isHidden: false }];
 
     // Execute against all test cases
-    const execResult = await executeAllTestCases(code, language, testCases);
+    const execResult = await executeAllTestCases(code, language, testCases, { problem });
 
     // Save submission record
     const submission = await Submission.create({

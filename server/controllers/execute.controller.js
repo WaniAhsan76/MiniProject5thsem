@@ -7,7 +7,7 @@ import { getAiTutorResponse } from '../utils/aiHelper.js';
 // @access  Private
 export const runCodeDirect = async (req, res, next) => {
   try {
-    const { code, language, stdin = '', expectedOutput = '' } = req.body;
+    const { problemId, code, language, stdin = '', input = '', expectedOutput = '' } = req.body;
 
     if (!code || !language) {
       return res.status(400).json({
@@ -16,7 +16,25 @@ export const runCodeDirect = async (req, res, next) => {
       });
     }
 
-    const result = await executeSingleTestCase(code, language, stdin, expectedOutput);
+    const actualStdin = stdin || input || '';
+    let problem = null;
+    let actualExpected = expectedOutput || '';
+
+    if (problemId) {
+      problem = await Problem.findById(problemId);
+      if (problem && !actualExpected && problem.testCases?.length > 0) {
+        const matched = problem.testCases.find((tc) => (tc.input || '').trim() === actualStdin.trim());
+        if (matched) actualExpected = matched.expectedOutput || '';
+      }
+    }
+
+    const result = await executeSingleTestCase(
+      code,
+      language,
+      actualStdin,
+      actualExpected,
+      { problem }
+    );
 
     res.status(200).json({
       success: true,

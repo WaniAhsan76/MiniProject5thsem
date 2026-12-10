@@ -93,26 +93,34 @@ export const ProblemDetail = () => {
     }
   };
 
+  const visibleTestCases =
+    problem?.visibleTestCases && problem.visibleTestCases.length > 0
+      ? problem.visibleTestCases
+      : (problem?.testCases || []).filter((tc) => !tc.isHidden);
+
   const handleRunCode = async () => {
     try {
       setIsExecuting(true);
       setExecutionResult(null);
 
-      const stdin = useCustomInput
-        ? customInput
-        : problem?.testCases?.[activeTestCaseTab]?.input || '';
+      const selectedCase = visibleTestCases[activeTestCaseTab];
+      const stdin = useCustomInput ? customInput : selectedCase?.input || '';
+      const expectedOutput = useCustomInput ? '' : selectedCase?.expectedOutput || '';
 
       const res = await executeAPI.runCode({
+        problemId: problem?._id,
         code,
         language,
-        input: stdin,
+        stdin,
+        expectedOutput,
       });
 
-      setExecutionResult(res.data);
+      setExecutionResult(res.data.result || res.data);
     } catch (err) {
       setExecutionResult({
         status: 'Runtime Error',
-        errorMessage: err.response?.data?.message || 'Execution failed',
+        stderr: err.response?.data?.message || 'Execution failed. Please sign in and try again.',
+        stdout: '',
       });
     } finally {
       setIsExecuting(false);
@@ -130,12 +138,19 @@ export const ProblemDetail = () => {
         language,
       });
 
-      setSubmissionResult(res.data.submission);
-      setUserSubmissions((prev) => [res.data.submission, ...prev]);
+      const sub = res.data.submission;
+      setSubmissionResult({ ...sub, language });
+      setUserSubmissions((prev) => [{ ...sub, language }, ...prev]);
+      if (sub?.status === 'Accepted') {
+        setIsSolved(true);
+        toast.success('Accepted! All test cases passed.');
+      } else {
+        toast.error(sub?.status || 'Submission failed');
+      }
     } catch (err) {
       setSubmissionResult({
         status: 'Runtime Error',
-        errorMessage: err.response?.data?.message || 'Submission failed',
+        errorMessage: err.response?.data?.message || 'Submission failed. Please sign in and try again.',
       });
     } finally {
       setIsExecuting(false);
@@ -252,10 +267,10 @@ export const ProblemDetail = () => {
       </div>
 
       {/* Main Split Body: Left Tabbed Details + Right Monaco Editor */}
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-2 overflow-hidden">
+      <div className="flex-1 grid grid-cols-1 lg:grid-cols-2 min-h-0 overflow-hidden">
         
         {/* LEFT PANEL */}
-        <div className="flex flex-col border-r border-slate-800 bg-slate-950 overflow-hidden">
+        <div className="flex flex-col border-r border-slate-800 bg-slate-950 min-h-0 overflow-hidden">
           
           {/* Navigation Tabs */}
           <div className="flex items-center gap-1 px-4 py-2 bg-slate-900/80 border-b border-slate-800 overflow-x-auto text-xs">
@@ -435,10 +450,10 @@ export const ProblemDetail = () => {
         </div>
 
         {/* RIGHT PANEL: CODE EDITOR & TESTCASES */}
-        <div className="flex flex-col bg-slate-900 overflow-hidden">
+        <div className="flex flex-col bg-slate-900 min-h-0 overflow-hidden">
           
           {/* Editor Action Bar */}
-          <div className="h-12 border-b border-slate-800 bg-slate-950 px-4 flex items-center justify-between">
+          <div className="h-12 border-b border-slate-800 bg-slate-950 px-4 flex items-center justify-between flex-shrink-0">
             <div className="flex items-center gap-3">
               <select
                 value={language}
@@ -481,7 +496,7 @@ export const ProblemDetail = () => {
           </div>
 
           {/* Monaco Editor Component */}
-          <div className="flex-1 overflow-hidden">
+          <div className="flex-1 min-h-[260px] overflow-hidden">
             <CodeEditor
               language={language}
               value={code}
@@ -493,15 +508,15 @@ export const ProblemDetail = () => {
 
           {/* Submission Banner Modal (if submission exists) */}
           {submissionResult && (
-            <div className="p-3 bg-slate-950 border-t border-slate-800">
+            <div className="p-3 bg-slate-950 border-t border-slate-800 max-h-56 overflow-y-auto flex-shrink-0">
               <SubmissionResult result={submissionResult} onClose={() => setSubmissionResult(null)} />
             </div>
           )}
 
           {/* Bottom Test Cases & Console Drawer */}
-          <div className="h-48 border-t border-slate-800 bg-slate-950 overflow-hidden">
+          <div className="h-56 border-t border-slate-800 bg-slate-950 overflow-hidden flex-shrink-0">
             <TestCasePanel
-              testCases={problem.testCases || []}
+              testCases={visibleTestCases}
               activeTab={activeTestCaseTab}
               setActiveTab={setActiveTestCaseTab}
               customInput={customInput}
