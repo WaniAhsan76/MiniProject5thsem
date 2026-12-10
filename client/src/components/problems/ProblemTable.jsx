@@ -6,15 +6,18 @@ import { bookmarkAPI, problemAPI } from '../../services/api';
 import { useAuth } from '../../contexts/AuthContext';
 import toast from 'react-hot-toast';
 
+const EMPTY_ARRAY = [];
+const EMPTY_SET = new Set();
+
 export const ProblemTable = ({
-  problems = [],
-  userSolvedIds = new Set(),
-  userBookmarkIds = new Set(),
+  problems = EMPTY_ARRAY,
+  userSolvedIds = EMPTY_SET,
+  userBookmarkIds = EMPTY_SET,
   onToggleComplete,
 }) => {
   const { isAuthenticated } = useAuth();
-  const [bookmarkedSet, setBookmarkedSet] = useState(new Set(userBookmarkIds));
-  const [solvedSet, setSolvedSet] = useState(new Set(userSolvedIds));
+  const [bookmarkedSet, setBookmarkedSet] = useState(() => new Set(userBookmarkIds));
+  const [solvedSet, setSolvedSet] = useState(() => new Set(userSolvedIds));
   const [togglingId, setTogglingId] = useState(null);
 
   useEffect(() => {
